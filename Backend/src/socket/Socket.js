@@ -13,6 +13,14 @@ const initSocket = (httpserver) => {
   const io = new Server(httpserver, {
     cors: { origin: process.env.CLIENT_URL, credentials: true },
   });
+  const onlineUsers = new Map();
+
+  // helper to attach machine-readable error codes onto Socket.IO handshake errors
+  const MakeSocketError = (message, code) => {
+    const err = new Error(message);
+    err.data = { code };
+    return err;
+  };
 
   // this guards and run once at connect ==> basically a guard outside the building , who checks
   io.use(async (socket, next) => {
@@ -20,7 +28,7 @@ const initSocket = (httpserver) => {
       const cookies = cookie.parseCookie(socket.handshake.headers.cookie || "");
       const token = cookies.AccessToken;
 
-      if (!token) return next(new Error("Not authenticated"));
+      if (!token) return next(MakeSocketError("Not authenticated", "NO_ACCESS_TOKEN"));
 
       const decoded = jwt.verify(token, process.env.ACCESS_TOKEN_SECRET, {
         algorithms: ["HS256"],
@@ -28,13 +36,19 @@ const initSocket = (httpserver) => {
 
       const user = await AuthModel.findById(decoded.id).select("_id UserName");
 
-      if (!user) return next(new Error("User not found"));
+      if (!user) return next(MakeSocketError("User not found", "USER_NOT_FOUND"));
 
       socket.user = user; // remember who this connection belongs to
       next();
     } catch (err) {
       console.log("Socket auth failed:", err.message);
-      next(new Error("Invalid or expired token"));
+      const isExpired = err.name === "TokenExpiredError";
+      next(
+        MakeSocketError(
+          isExpired ? "Access token expired" : "Invalid access token",
+          isExpired ? "ACCESS_TOKEN_EXPIRED" : "INVALID_ACCESS_TOKEN",
+        ),
+      );
     }
   });
 
@@ -44,6 +58,10 @@ const initSocket = (httpserver) => {
 
     const myId = socket.user._id.toString();
     socket.join(myId);
+
+    const count = onlineUsers.get(myId) || 0;
+    onlineUsers.set(myId, count + 1);
+    io.emit("users:online", Array.from(onlineUsers.keys()));
 
     // send message on message:send event
     socket.on("message:send", async (data, ack) => {
@@ -91,7 +109,7 @@ const initSocket = (httpserver) => {
       }
     });
 
-    // edit message on message:edit
+    // edit message on message:edit`
     socket.on("message:edit", async (data, ack) => {
       if (typeof ack !== "function") ack = () => {};
 
@@ -182,7 +200,7 @@ const initSocket = (httpserver) => {
         // all good: mark as deleted and announce
         message.isDeleted = true;
         message.deletedAt = new Date();
-        message.text = undefined
+        message.text = undefined;
         await message.save();
 
         const info = { _id: message._id };
@@ -198,6 +216,14 @@ const initSocket = (httpserver) => {
 
     socket.on("disconnect", () => {
       console.log("User Disconnected ID =>", socket.id);
+
+      const current = onlineUsers.get(myId) || 0;
+      if (current <= 1) {
+        onlineUsers.delete(myId);
+      } else {
+        onlineUsers.set(myId, current - 1);
+      }
+      io.emit("users:online", Array.from(onlineUsers.keys()));
     });
   });
   return io;

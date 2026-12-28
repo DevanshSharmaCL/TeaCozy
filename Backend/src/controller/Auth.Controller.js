@@ -9,8 +9,32 @@ const {
   RefreshCookieToken,
 } = require("../utils/Token");
 
+const SafeUser = (User) => {
+  return {
+    _id: User._id,
+    UserName: User.UserName,
+    DisplayName: User.DisplayName || User.UserName,
+    Email: User.Email,
+    ProfilePic: User.ProfilePic,
+  };
+};
+
 const RegisterUser = async (req, res) => {
   const { UserName, Email, Password } = req.body;
+
+  // 1. Validate inputs & UTF-8 byte length BEFORE querying the DB or hashing
+  if (!Password || typeof Password !== "string") {
+    return res.status(400).json({
+      message: "Password is required",
+    });
+  }
+
+  if (Buffer.byteLength(Password, "utf8") > 72) {
+    return res.status(400).json({
+      message:
+        "Password cannot exceed 72 bytes (try using fewer characters or emojis)",
+    });
+  }
 
   const isAlreadyReg = await AuthModel.findOne({
     $or: [{ UserName }, { Email }],
@@ -70,11 +94,7 @@ const LoginUser = async (req, res) => {
     .status(200)
     .json({
       message: "Login Succesful",
-      User: {
-        _id: User._id,
-        UserName: User.UserName,
-        Email: User.Email,
-      },
+      User: SafeUser(User),
     });
 };
 
@@ -82,7 +102,10 @@ const RefreshAccessToken = async (req, res) => {
   const Token = req.cookies.RefreshToken; // the membership card, NOT the access token
 
   if (!Token) {
-    return res.status(401).json({ message: "No refresh token" });
+    return res.status(401).json({
+      message: "No refresh token",
+      code: "NO_REFRESH_TOKEN",
+    });
   }
 
   // Question 1: is the card real and not expired?
@@ -93,13 +116,19 @@ const RefreshAccessToken = async (req, res) => {
     });
   } catch (err) {
     console.log("Refresh failed:", err.message); // details stay in YOUR terminal
-    return res.status(401).json({ message: "Session expired, login again" });
+    return res.status(401).json({
+      message: "Session expired, login again",
+      code: "SESSION_EXPIRED",
+    });
   }
 
   const User = await AuthModel.findById(Decode.id).select("+refreshToken");
 
   if (!User || !User.refreshToken) {
-    return res.status(401).json({ message: "Session expired, login again" });
+    return res.status(401).json({
+      message: "Session expired, login again",
+      code: "SESSION_EXPIRED",
+    });
   }
 
   // Question 2: is it the CURRENT card? (compare fingerprints)
@@ -108,7 +137,10 @@ const RefreshAccessToken = async (req, res) => {
     console.log("Refresh token REUSE detected for user:", User._id.toString());
     User.refreshToken = null; // cancel the session for everyone
     await User.save();
-    return res.status(401).json({ message: "Session expired, login again" });
+    return res.status(401).json({
+      message: "Session expired, login again",
+      code: "SESSION_EXPIRED",
+    });
   }
 
   // Question 3: all good => rotate (new pass + new card)
@@ -148,19 +180,13 @@ const GetMe = (req, res) => {
 
   res.status(200).json({
     message: "Ur Profile",
-    User: {
-      _id: User._id,
-      UserName: User.UserName,
-      DisplayName: User.DisplayName || User.UserName,
-      Email: User.Email,
-      ProfilePic: User.ProfilePic,
-    },
+    User: SafeUser(User),
   });
 };
 
 const GetAllUsers = async (req, res) => {
   const Users = await AuthModel.find({ _id: { $ne: req.user._id } }).select(
-    "UserName DisplayName ProfilePic"
+    "UserName DisplayName ProfilePic",
   );
   res.status(200).json({ message: "These are all the Users", Users });
 };

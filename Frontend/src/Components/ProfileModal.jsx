@@ -1,6 +1,7 @@
 ﻿import { useState } from "react";
 import api from "../API/Axios";
 import { useAuth } from "../Context/AuthContext";
+import { AiOutlineClose } from "react-icons/ai";
 
 const ProfileModal = ({ isOpen, onClose }) => {
   const { authUser, setAuthUser } = useAuth();
@@ -48,7 +49,7 @@ const ProfileModal = ({ isOpen, onClose }) => {
       setAuthUser(res.data.User);
       setSuccess("Profile updated successfully!");
       setTimeout(() => {
-        onClose();
+        setSuccess();
       }, 1000);
     } catch (err) {
       setError(err.response?.data?.message || "Failed to update profile");
@@ -81,7 +82,7 @@ const ProfileModal = ({ isOpen, onClose }) => {
           onClick={onClose}
           className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition"
         >
-          ?
+          <AiOutlineClose />
         </button>
 
         <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-6">

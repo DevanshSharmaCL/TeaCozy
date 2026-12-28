@@ -1,6 +1,7 @@
 ﻿import { NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../Context/AuthContext";
 import api from "../API/Axios";
+import { BsFillChatSquareTextFill } from "react-icons/bs";
 
 const SideBar = ({ onOpenProfile }) => {
   const navigate = useNavigate();
@@ -17,9 +18,9 @@ const SideBar = ({ onOpenProfile }) => {
   };
 
   return (
-    <aside className="w-18 md:w-20 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col items-center py-6 justify-between select-none shrink-0 shadow-sm z-20">
+    <aside className="w-18 md:w-20 bg-white dark:bg-slate-900 border-2 border-red-500 m-2 border-slate-200 dark:border-slate-800 flex flex-col items-center py-6 justify-between select-none shrink-0 shadow-sm z-20">
       {/* Top Branding / Logo */}
-      <div className="flex flex-col items-center gap-6">
+      <div className="border-2 border-red-500 flex flex-col items-center gap-6">
         <div className=" ">
           ??
         </div>
@@ -36,12 +37,12 @@ const SideBar = ({ onOpenProfile }) => {
             }`
           }
         >
-          ???
+          <BsFillChatSquareTextFill />
         </NavLink>
       </div>
 
       {/* Bottom Profile & Logout */}
-      <div className="flex flex-col items-center gap-4">
+      <div className="flex flex-col border-2 border-red-500x items-center gap-4">
         {/* Profile Avatar Button */}
         <button
           type="button"
@@ -54,7 +55,7 @@ const SideBar = ({ onOpenProfile }) => {
             alt={authUser?.DisplayName || authUser?.UserName}
             className="w-10 h-10 rounded-xl object-cover ring-2 ring-slate-200 dark:ring-slate-700 shadow-sm"
           />
-          <span className="absolute -top-1 -right-1 w-3 h-3 bg-emerald-500 border-2 border-white dark:border-slate-900 rounded-full" />
+          {/* <span className="absolute -top-1 -right-1 w-3 h-3 bg-emerald-500 border-2 border-white dark:border-slate-900 rounded-full" /> */}
         </button>
 
         {/* Logout Button */}
@@ -62,9 +63,9 @@ const SideBar = ({ onOpenProfile }) => {
           type="button"
           onClick={handleLogout}
           title="Logout"
-          className="w-11 h-11 rounded-2xl flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition text-lg"
+          className="  flex items-center justify-center p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition text-lg"
         >
-          ??
+          Logout
         </button>
       </div>
     </aside>

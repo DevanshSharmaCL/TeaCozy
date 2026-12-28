@@ -2,10 +2,17 @@
 import api from "../API/Axios";
 import { useAuth } from "../Context/AuthContext";
 import { useSocket } from "../Context/SocketContext";
+import { BsThreeDots } from "react-icons/bs";
+import { FaInfo } from "react-icons/fa6";
+import { MdEdit } from "react-icons/md";
+import { MdOutlineContentCopy } from "react-icons/md";
+import { FaTrash } from "react-icons/fa";
+
+
 
 function Chat() {
   const { authUser } = useAuth();
-  const { socket } = useSocket();
+  const { socket, onlineUsers } = useSocket();
 
   const [users, setUsers] = useState([]);
   const [selectedUser, setSelectedUser] = useState(null);
@@ -95,14 +102,47 @@ function Chat() {
       );
     };
 
+    let wasDisconnected = false;
+
+    const onDisconnect = () => {
+      wasDisconnected = true;
+    };
+
+    // Resync missed messages automatically after a network drop or token-refresh reconnect
+    const onReconnectSync = async () => {
+      if (!wasDisconnected) return;
+      wasDisconnected = false;
+
+      try {
+        const res = await api.get(`/messages/${currentChatId}`);
+        const freshMessages = res.data.messages || [];
+        setMessages((prev) => {
+          // Merge by _id so updates/deletes are reflected and no duplicates appear
+          const byId = new Map(prev.map((m) => [m._id, m]));
+          for (const msg of freshMessages) {
+            byId.set(msg._id, msg);
+          }
+          return Array.from(byId.values()).sort(
+            (a, b) => new Date(a.createdAt) - new Date(b.createdAt)
+          );
+        });
+      } catch (err) {
+        console.error("Failed to resync messages after reconnect:", err);
+      }
+    };
+
     socket.on("message:new", onNewMessage);
     socket.on("message:edited", onEditedMessage);
     socket.on("message:deleted", onDeletedMessage);
+    socket.on("disconnect", onDisconnect);
+    socket.on("connect", onReconnectSync);
 
     return () => {
       socket.off("message:new", onNewMessage);
       socket.off("message:edited", onEditedMessage);
       socket.off("message:deleted", onDeletedMessage);
+      socket.off("disconnect", onDisconnect);
+      socket.off("connect", onReconnectSync);
     };
   }, [socket, selectedUser, authUser]);
 
@@ -182,18 +222,18 @@ function Chat() {
     return () => window.removeEventListener("click", handleDocumentClick);
   }, []);
 
+  const isSelectedOnline = selectedUser ? onlineUsers.includes(String(selectedUser._id)) : console.log("Not selected")
+
   return (
-    <div className="flex h-full w-full overflow-hidden bg-slate-50 dark:bg-slate-950 font-sans">
+    <div className="flex h-full m-2 border-2 border-red-500 overflow-hidden bg-slate-50 dark:bg-slate-950 font-sans">
       {/* LEFT COLUMN: Contacts List */}
-      <div className="w-80 md:w-96 border-r border-slate-200 dark:border-slate-800 flex flex-col bg-white dark:bg-slate-900 shrink-0 select-none">
-        <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+      <div className="w-80 md:w-96 m-2 border-2 border-red-500 dark:flex flex-col bg-white dark:bg-slate-900 shrink-0 select-none">
+        <div className="p-[12.5px] border-b flex items-center justify-between">
           <div>
-            <h1 className="text-xl font-bold text-slate-800 dark:text-slate-100">Messages</h1>
-            <p className="text-xs text-slate-400 mt-0.5">Secure, real-time conversations</p>
+            <h1 className="text-xl font-bold text-slate-800 dark:text-slate-100">TeaCozy</h1>
+            <p className="text-xs text-slate-400 mt-0.5">Chit Chat with tea</p>
           </div>
-          <span className="px-2.5 py-1 bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 font-semibold text-xs rounded-full">
-            {users.length} Contacts
-          </span>
+
         </div>
 
         <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/60 p-2">
@@ -208,15 +248,15 @@ function Chat() {
           ) : (
             users.map((u) => {
               const isSelected = selectedUser?._id === u._id;
+              const isOnline = onlineUsers.includes(String(u._id))
               return (
                 <div
                   key={u._id}
                   onClick={() => handleSelectUser(u)}
-                  className={`flex items-center gap-3.5 p-3.5 rounded-2xl cursor-pointer transition-all ${
-                    isSelected
-                      ? "bg-indigo-500/10 dark:bg-indigo-500/20 text-indigo-900 dark:text-indigo-100 font-medium"
-                      : "hover:bg-slate-100 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-200"
-                  }`}
+                  className={`flex items-center gap-3.5 p-3.5 rounded-2xl cursor-pointer transition-all ${isSelected
+                    ? "bg-indigo-500/10 dark:bg-indigo-500/20 text-indigo-900 dark:text-indigo-100 font-medium"
+                    : "hover:bg-slate-100 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-200"
+                    }`}
                 >
                   <div className="relative shrink-0">
                     <img
@@ -224,7 +264,10 @@ function Chat() {
                       alt={u.DisplayName || u.UserName}
                       className="w-12 h-12 rounded-2xl object-cover ring-2 ring-slate-200 dark:ring-slate-700"
                     />
-                    <span className="absolute -bottom-1 -right-1 w-3.5 h-3.5 bg-emerald-500 border-2 border-white dark:border-slate-900 rounded-full" />
+                    <span
+                      className={`absolute -bottom-1 -right-1 w-3.5 h-3.5 border-2 border-white dark:border-slate-900 rounded-full ${isOnline ? "bg-emerald-500" : "bg-slate-400"
+                        }`}
+                    />
                   </div>
 
                   <div className="flex-1 min-w-0">
@@ -245,24 +288,29 @@ function Chat() {
       </div>
 
       {/* RIGHT COLUMN: Chat Pane */}
-      <div className="flex-1 flex flex-col h-full bg-slate-50 dark:bg-slate-950 min-w-0 relative">
+      <div className="flex-1 flex flex-col border-2 border-blue-500 m-2 bg-slate-50 dark:bg-slate-950 min-w-0 relative">
         {selectedUser ? (
           <>
             {/* Header */}
-            <div className="h-18 px-6 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0 shadow-xs z-10">
-              <div className="flex items-center gap-3.5">
-                <img
-                  src={selectedUser.ProfilePic?.url || "https://ik.imagekit.io/default.jpg"}
-                  alt={selectedUser.DisplayName || selectedUser.UserName}
-                  className="w-11 h-11 rounded-2xl object-cover ring-2 ring-slate-200 dark:ring-slate-700"
-                />
+            <div className="h-18 px-5 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0 shadow-xs z-10 m-2 border-2 border-red-500">
+              <div className="flex items-center gap-4">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  <img
+                    src={selectedUser.ProfilePic?.url || "https://ik.imagekit.io/default.jpg"}
+                    alt={selectedUser.DisplayName || selectedUser.UserName}
+                    className="w-11 h-11 rounded-2xl object-cover ring-2 ring-slate-200 dark:ring-slate-700"
+                  />
+                </div>
+                <div className="flex items-end gap-2">
+                  <h3 className="text-xl font-bold text-slate-900 dark:text-slate-100">
                     {selectedUser.DisplayName || selectedUser.UserName}
                   </h3>
-                  <div className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                    Online • @{selectedUser.UserName}
+                  <div className={`flex text-xs font-medium m-0.5 ${isSelectedOnline
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : "text-slate-400"
+                    }`}
+                  >
+                    {isSelectedOnline ? "Online" : "Offline"}
                   </div>
                 </div>
               </div>
@@ -309,7 +357,7 @@ function Chat() {
                               className="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 opacity-0 group-hover:opacity-100 transition duration-150"
                               title="Message options"
                             >
-                              ?
+                              <BsThreeDots />
                             </button>
 
                             {/* Dropdown Menu */}
@@ -327,7 +375,8 @@ function Chat() {
                                   }}
                                   className="w-full text-left px-3.5 py-2 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 text-slate-700 dark:text-slate-200"
                                 >
-                                  ?? <span>Info</span>
+                                  <FaInfo />
+                                  <span>Info</span>
                                 </button>
 
                                 {/* 2. Edit Option */}
@@ -341,7 +390,8 @@ function Chat() {
                                   }}
                                   className="w-full text-left px-3.5 py-2 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 text-indigo-600 dark:text-indigo-400"
                                 >
-                                  ?? <span>Edit</span>
+                                  <MdEdit />
+                                  <span>Edit</span>
                                 </button>
 
                                 {/* 3. Copy Option */}
@@ -350,7 +400,8 @@ function Chat() {
                                   onClick={() => handleCopy(m.text)}
                                   className="w-full text-left px-3.5 py-2 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 text-slate-700 dark:text-slate-200"
                                 >
-                                  ?? <span>Copy</span>
+                                  <MdOutlineContentCopy />
+                                  <span>Copy</span>
                                 </button>
 
                                 <div className="h-px bg-slate-100 dark:bg-slate-800 my-1" />
@@ -361,7 +412,8 @@ function Chat() {
                                   onClick={() => handleDelete(m._id)}
                                   className="w-full text-left px-3.5 py-2 hover:bg-red-50 dark:hover:bg-red-950/40 flex items-center gap-2 text-red-600"
                                 >
-                                  ??? <span>Delete</span>
+                                  <FaTrash />
+                                  <span>Delete</span>
                                 </button>
                               </div>
                             )}
@@ -370,13 +422,12 @@ function Chat() {
 
                         {/* Bubble */}
                         <div
-                          className={`px-4 py-3 rounded-2xl text-sm leading-relaxed shadow-xs ${
-                            m.isDeleted
-                              ? "bg-slate-200/60 dark:bg-slate-800/60 text-slate-400 italic"
-                              : isMine
+                          className={`px-4 py-3 rounded-2xl text-sm leading-relaxed shadow-xs ${m.isDeleted
+                            ? "bg-slate-200/60 dark:bg-slate-800/60 text-slate-400 italic"
+                            : isMine
                               ? "bg-indigo-600 text-white rounded-br-xs"
                               : "bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border border-slate-200/80 dark:border-slate-800 rounded-bl-xs"
-                          }`}
+                            }`}
                         >
                           {m.isDeleted ? (
                             <div className="flex items-center gap-1.5">

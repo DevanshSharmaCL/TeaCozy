@@ -1,12 +1,12 @@
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto"); // built into Node, no install needed
 
-const FIFTEEN_MIN = 15 * 60 * 1000;
+const FIVE_MIN = 5 * 60 * 1000;
 const SEVEN_DAYS = 7 * 24 * 60 * 60 * 1000;
 
 const GenAccessToken = (UserId) => {
   return jwt.sign({ id: UserId }, process.env.ACCESS_TOKEN_SECRET, {
-    expiresIn: "15m",
+    expiresIn: "5m",
   });
 };
 
@@ -27,7 +27,7 @@ const AccessCookieToken = {
   httpOnly: true,
   secure: true,
   sameSite: "lax",
-  maxAge: FIFTEEN_MIN,
+  maxAge: FIVE_MIN,
 };
 
 // membership card: sent ONLY to /api/auth routes, the browser keeps it for 7 days

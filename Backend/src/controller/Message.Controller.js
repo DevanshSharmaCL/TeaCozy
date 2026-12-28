@@ -36,7 +36,7 @@ const MessageModel = require("../model/Message.model");
 const GetMessages = async (req, res) => {
   const me = req.user._id;
   const other = req.params.userId;
-  const limit = Math.min(parseInt(req.query.limit) || 30, 50);
+  const limit = Math.max(1, Math.min(parseInt(req.query.limit, 10) || 30, 50));
 
   const filter = {
     $or: [

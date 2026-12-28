@@ -17,6 +17,7 @@ const HandleValidation = (req, res, next) => {
 
 const RegisterValidation = [
   body("UserName")
+  .isString()
     .trim()
     .notEmpty()
     .withMessage("UserName Is Required")
@@ -29,6 +30,7 @@ const RegisterValidation = [
     .bail({ level: "request" }),
 
   body("Email")
+  .isString()
     .trim()
     .notEmpty()
     .withMessage("Email Is Required")
@@ -39,17 +41,19 @@ const RegisterValidation = [
     .bail({ level: "request" }),
 
   body("Password")
+  .isString()
     .notEmpty()
     .withMessage("Password is Required")
-    .bail({ level: "request" })
     .isLength({ min: 8, max: 64 })
-    .withMessage("Password must be btw 8-64 characters"),
+    .withMessage("Password must be btw 8-64 characters")
+    .bail({ level: "request" }),
 
   HandleValidation,
 ];
 
 const LoginValidation = [
   body("Email")
+  .isString()
     .trim()
     .notEmpty()
     .withMessage("Email Is Required")
@@ -60,6 +64,7 @@ const LoginValidation = [
     .bail({ level: "request" }),
 
   body("Password")
+  .isString()
     .notEmpty()
     .withMessage("Password is Required")
     .bail({ level: "request" })
@@ -72,6 +77,7 @@ const LoginValidation = [
 const ProfileValidation = [
   body("DisplayName")
     .optional()
+    .isString()
     .trim()
     .notEmpty()
     .withMessage("Name is required")
