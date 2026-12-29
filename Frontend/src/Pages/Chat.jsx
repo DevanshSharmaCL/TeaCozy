@@ -12,7 +12,7 @@ import { FaTrash } from "react-icons/fa";
 
 function Chat() {
   const { authUser } = useAuth();
-  const { socket, onlineUsers } = useSocket();
+  const { socket, onlineUsers, isConnected } = useSocket();
 
   const [users, setUsers] = useState([]);
   const [selectedUser, setSelectedUser] = useState(null);
@@ -21,6 +21,7 @@ function Chat() {
   const [messages, setMessages] = useState([]);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [inputText, setInputText] = useState("");
+  const [isSending, setIsSending] = useState(false);
 
   // Modals & Menu States
   const [activeDropdownMsgId, setActiveDropdownMsgId] = useState(null);
@@ -158,22 +159,32 @@ function Chat() {
     setActiveDropdownMsgId(null);
   };
 
-  // 5. Send message
+  // 5. Send message (guarded against offline buffering & rapid double-clicks)
   const handleSendMessage = (e) => {
     e.preventDefault();
-    if (!inputText.trim() || !selectedUser || !socket) return;
+    if (!inputText.trim() || !selectedUser || !socket || !isConnected || isSending) return;
 
-    socket.emit(
-      "message:send",
-      { receiverId: selectedUser._id, text: inputText.trim() },
-      (res) => {
-        if (!res?.ok) {
-          alert(res?.message || "Failed to send");
-        } else {
-          setInputText("");
+    setIsSending(true);
+    socket
+      .timeout(5000)
+      .emit(
+        "message:send",
+        { receiverId: selectedUser._id, text: inputText.trim() },
+        (err, res) => {
+          setIsSending(false);
+          if (err) {
+            alert("Message timed out — check your connection and try again.");
+            return;
+          }
+          if (!res?.ok) {
+            if (res?.code !== "ACCESS_TOKEN_EXPIRED") {
+              alert(res?.message || "Failed to send");
+            }
+          } else {
+            setInputText("");
+          }
         }
-      }
-    );
+      );
   };
 
   // 6. Edit message submission
@@ -315,6 +326,13 @@ function Chat() {
                 </div>
               </div>
             </div>
+
+            {/* Reconnecting Banner when socket is offline */}
+            {!isConnected && (
+              <div className="px-4 py-2 bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs font-medium text-center shrink-0">
+                Connection lost — reconnecting...
+              </div>
+            )}
 
             {/* Messages Scroll Area */}
             <div className="flex-1 p-6 overflow-y-auto space-y-4">
@@ -469,17 +487,18 @@ function Chat() {
               <div className="flex items-center gap-3">
                 <input
                   type="text"
-                  placeholder="Type your message..."
+                  placeholder={isConnected ? "Type your message..." : "Reconnecting..."}
                   value={inputText}
+                  disabled={!isConnected}
                   onChange={(e) => setInputText(e.target.value)}
-                  className="flex-1 px-5 py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-transparent focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none text-sm transition"
+                  className="flex-1 px-5 py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-transparent focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none text-sm disabled:opacity-50 transition"
                 />
                 <button
                   type="submit"
-                  disabled={!inputText.trim()}
+                  disabled={!inputText.trim() || !isConnected || isSending}
                   className="px-6 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-sm shadow-md shadow-indigo-500/20 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
                 >
-                  Send
+                  {!isConnected ? "Offline" : isSending ? "Sending..." : "Send"}
                 </button>
               </div>
             </form>

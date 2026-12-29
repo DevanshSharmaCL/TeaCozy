@@ -6,6 +6,7 @@ import MainLayout from "./Components/MainLayout";
 import ProtectedRoute from "./Components/ProtectedRoute";
 import { AuthProvider } from "./Context/AuthContext";
 import { SocketProvider } from "./Context/SocketContext";
+import GuestRoutes from "./Components/GuestRoutes";
 
 const routes = createBrowserRouter([
   {
@@ -22,14 +23,24 @@ const routes = createBrowserRouter([
       },
     ],
   },
-  {
+
+    {
     path: "/login",
-    element: <Login />,
+    element: (
+      <GuestRoutes>
+        <Login />
+      </GuestRoutes>
+    ),
   },
   {
     path: "/register",
-    element: <Register />,
+    element: (
+      <GuestRoutes>
+        <Register />
+      </GuestRoutes>
+    ),
   },
+
 ]);
 const App = () => {
   return (

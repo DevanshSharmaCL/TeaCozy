@@ -18,7 +18,12 @@ export const TERMINAL_AUTH_CODES = new Set([
 let RefreshPromise = null;
 let CircuitOpen = false;
 let ConsecutiveFailures = 0;
+let OnSessionExpired = null;
 const MAX_REFRESH_FAILURES = 3;
+
+export const SetOnSessionExpired = (callback) => {
+  OnSessionExpired = callback;
+};
 
 export const ResetAuthCircuit = () => {
   CircuitOpen = false;
@@ -61,6 +66,9 @@ export const RefreshSession = () => {
       // Trip the circuit breaker immediately on terminal auth codes, or after max failures
       if (TERMINAL_AUTH_CODES.has(code) || ConsecutiveFailures >= MAX_REFRESH_FAILURES) {
         CircuitOpen = true;
+        if (typeof OnSessionExpired === "function") {
+          OnSessionExpired();
+        }
       }
 
       // Attach machine-readable code directly on the error object for callers

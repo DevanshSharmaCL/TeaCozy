@@ -16,8 +16,7 @@ const MAX_AUTH_RETRIES = 3;
 // Exponential backoff with jitter so thousands of clients don't hit /refresh at once
 const CalcBackoffWithJitter = (attempt) => {
   if (attempt <= 1) {
-    // First retry is near-instant with small jitter (0-300ms)
-    return Math.floor(Math.random() * 300);
+    return Math.floor(Math.random() * 300); // 0-300ms quick jitter on first retry
   }
   const baseDelay = Math.min(1000 * 2 ** (attempt - 1), 8000); // 2s, 4s, 8s cap
   return Math.floor(baseDelay * (0.5 + Math.random() * 0.5)); // 50%-100% jitter
@@ -25,8 +24,9 @@ const CalcBackoffWithJitter = (attempt) => {
 
 export const SocketProvider = ({ children }) => {
   const [socket, setSocket] = useState(null);
-  const { authUser, setAuthUser } = useAuth();
+  const [isConnected, setIsConnected] = useState(false);
   const [onlineUsers, setOnlineUsers] = useState([]);
+  const { authUser, setAuthUser } = useAuth();
 
   useEffect(() => {
     if (!authUser) {
@@ -48,37 +48,10 @@ export const SocketProvider = ({ children }) => {
       randomizationFactor: 0.5,    // +-50% jitter
     });
 
-    newSocket.on("connect", () => {
-      console.log("Socket connected! ID:", newSocket.id);
-      // Connection healthy -> reset bounded auth retry counter
-      authRetryCount = 0;
-      isRefreshingAuth = false;
-    });
+    // Shared helper to refresh expired 5m token and reconnect cleanly
+    const triggerAuthRefresh = () => {
+      if (isRefreshingAuth || isCleanedUp) return;
 
-    newSocket.on("users:online", (userIds) => {
-      setOnlineUsers(userIds);
-    });
-
-    newSocket.on("connect_error", (err) => {
-      const code = err.data?.code;
-      console.error("Socket error:", code || err.message);
-
-      // Terminal auth failure (e.g., user deleted) -> open circuit & log out immediately
-      if (code && TERMINAL_AUTH_CODES.has(code)) {
-        newSocket.disconnect();
-        if (!isCleanedUp) setAuthUser(null);
-        return;
-      }
-
-      // Not an auth error (e.g., server restarting / Wi-Fi blip) -> let Socket.IO auto-reconnect
-      if (!code || !REFRESHABLE_AUTH_CODES.has(code)) {
-        return;
-      }
-
-      // Already refreshing in-flight -> skip duplicate trigger
-      if (isRefreshingAuth) return;
-
-      // Circuit breaker: stop after bounded retries
       if (authRetryCount >= MAX_AUTH_RETRIES) {
         console.error("Socket auth retry limit reached -> logging out");
         newSocket.disconnect();
@@ -89,7 +62,7 @@ export const SocketProvider = ({ children }) => {
       isRefreshingAuth = true;
       authRetryCount += 1;
 
-      // Pause Socket.IO's automatic reconnect while we refresh the token cleanly
+      // Pause auto-reconnect while refreshing so we don't fire duplicate handshakes
       newSocket.disconnect();
 
       const delay = CalcBackoffWithJitter(authRetryCount);
@@ -97,17 +70,15 @@ export const SocketProvider = ({ children }) => {
         if (isCleanedUp) return;
 
         try {
-          // Shared single-flight refresh (coordinated with Axios!)
-          await RefreshSession();
+          await RefreshSession(); // Shared single-flight refresh (coordinated with Axios!)
           isRefreshingAuth = false;
           if (!isCleanedUp) {
-            newSocket.connect(); // Reconnect with the fresh 5-minute cookie
+            newSocket.connect();
           }
         } catch (refreshErr) {
           isRefreshingAuth = false;
           const refreshCode = refreshErr.code || refreshErr.response?.data?.code;
 
-          // Terminal session death or open circuit -> kick cleanly to /login
           if (
             TERMINAL_AUTH_CODES.has(refreshCode) ||
             authRetryCount >= MAX_AUTH_RETRIES
@@ -116,12 +87,51 @@ export const SocketProvider = ({ children }) => {
             return;
           }
 
-          // Transient network error during refresh -> let socket dial again on next cycle
           if (!isCleanedUp) {
             newSocket.connect();
           }
         }
       }, delay);
+    };
+
+    newSocket.on("connect", () => {
+      console.log("Socket connected! ID:", newSocket.id);
+      authRetryCount = 0;
+      isRefreshingAuth = false;
+      if (!isCleanedUp) setIsConnected(true);
+    });
+
+    newSocket.on("disconnect", () => {
+      if (!isCleanedUp) setIsConnected(false);
+    });
+
+    newSocket.on("users:online", (userIds) => {
+      setOnlineUsers(userIds);
+    });
+
+    // Fired by server when an already-open socket's 5-min JWT expires mid-session
+    newSocket.on("auth:expired", () => {
+      console.warn("Active socket token expired -> refreshing session");
+      if (!isCleanedUp) setIsConnected(false);
+      triggerAuthRefresh();
+    });
+
+    newSocket.on("connect_error", (err) => {
+      const code = err.data?.code;
+      console.error("Socket error:", code || err.message);
+      if (!isCleanedUp) setIsConnected(false);
+
+      if (code && TERMINAL_AUTH_CODES.has(code)) {
+        newSocket.disconnect();
+        if (!isCleanedUp) setAuthUser(null);
+        return;
+      }
+
+      if (!code || !REFRESHABLE_AUTH_CODES.has(code)) {
+        return; // Network drop / server restart -> let Socket.IO auto-reconnect
+      }
+
+      triggerAuthRefresh();
     });
 
     setSocket(newSocket);
@@ -132,12 +142,13 @@ export const SocketProvider = ({ children }) => {
       if (retryTimer) clearTimeout(retryTimer);
       newSocket.disconnect();
       setSocket(null);
+      setIsConnected(false);
       setOnlineUsers([]);
     };
   }, [authUser, setAuthUser]);
 
   return (
-    <SocketContext.Provider value={{ socket, onlineUsers }}>
+    <SocketContext.Provider value={{ socket, onlineUsers, isConnected }}>
       {children}
     </SocketContext.Provider>
   );

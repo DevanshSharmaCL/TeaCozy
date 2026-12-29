@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect } from "react";
-import api from "../API/Axios";
+import api, { ResetAuthCircuit, SetOnSessionExpired } from "../API/Axios";
 
 export const AuthContext = createContext();
 
@@ -10,6 +10,19 @@ export const useAuth = () => {
 export const AuthProvider = ({ children }) => {
     const [authUser, setAuthUser] = useState(null);
     const [loading, setLoading] = useState(true);
+
+    // If Axios hits a terminal session failure anywhere in the app, log out cleanly
+    useEffect(() => {
+        SetOnSessionExpired(() => setAuthUser(null));
+        return () => SetOnSessionExpired(null);
+    }, []);
+
+    // Any fresh login (password or future Google OAuth) resets the auth circuit breaker
+    useEffect(() => {
+        if (authUser) {
+            ResetAuthCircuit();
+        }
+    }, [authUser]);
 
     useEffect(() => {
         const checkAuth = async () => {

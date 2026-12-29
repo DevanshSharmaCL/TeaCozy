@@ -39,6 +39,7 @@ const initSocket = (httpserver) => {
       if (!user) return next(MakeSocketError("User not found", "USER_NOT_FOUND"));
 
       socket.user = user; // remember who this connection belongs to
+      socket.tokenExp = decoded.exp * 1000; // enforce 5-min JWT expiry on active sockets too
       next();
     } catch (err) {
       console.log("Socket auth failed:", err.message);
@@ -63,9 +64,25 @@ const initSocket = (httpserver) => {
     onlineUsers.set(myId, count + 1);
     io.emit("users:online", Array.from(onlineUsers.keys()));
 
+    // Enforce JWT expiry on long-lived sockets (not just at initial handshake)
+    const RejectIfTokenExpired = (ack) => {
+      if (socket.tokenExp && Date.now() > socket.tokenExp) {
+        ack({
+          ok: false,
+          code: "ACCESS_TOKEN_EXPIRED",
+          message: "Session expired, refreshing...",
+        });
+        socket.emit("auth:expired");
+        socket.disconnect(true);
+        return true;
+      }
+      return false;
+    };
+
     // send message on message:send event
     socket.on("message:send", async (data, ack) => {
       if (typeof ack !== "function") ack = () => {};
+      if (RejectIfTokenExpired(ack)) return;
       //==> this send the message / somone wants to sned the message
       try {
         // "|| {}" stops a crash if data is missing (null/undefined)
@@ -109,9 +126,10 @@ const initSocket = (httpserver) => {
       }
     });
 
-    // edit message on message:edit`
+    // edit message on message:edit
     socket.on("message:edit", async (data, ack) => {
       if (typeof ack !== "function") ack = () => {};
+      if (RejectIfTokenExpired(ack)) return;
 
       try {
         const { messageId, text } = data || {};
@@ -169,6 +187,7 @@ const initSocket = (httpserver) => {
     // delete message on message:delete
     socket.on("message:delete", async (data, ack) => {
       if (typeof ack !== "function") ack = () => {};
+      if (RejectIfTokenExpired(ack)) return;
 
       try {
         const { messageId } = data || {};
